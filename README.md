@@ -44,7 +44,8 @@ prs test                                 # self-check of the status rules
 
 | Command | What it does |
 |---|---|
-| `prs` | Live board: redraws every 5s, syncs with GitHub every 60s, and sends a desktop notification when a sync changes something. Ctrl-C quits. |
+| `prs` | Live board: redraws every 5s, syncs with GitHub every 60s. Ctrl-C quits. |
+| `prs --notify` | Same, plus a desktop notification for each change (`n` toggles it in the live view). Off by default, so agents running `prs` stay silent. |
 | `prs once` | Prints the board once. Reuses the last sync if it's under 30 minutes old (from any `prs`, including a live view). |
 | `prs once --force` | Same, but always syncs first. |
 | `prs show` | Prints the board from the saved log, without touching GitHub. |
