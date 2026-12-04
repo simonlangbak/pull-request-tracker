@@ -44,7 +44,7 @@ prs test                                 # self-check of the status rules
 
 | Command | What it does |
 |---|---|
-| `prs` | Live board: redraws every 5s, syncs with GitHub every 60s. Ctrl-C quits. |
+| `prs` | Live board: redraws every 5s, syncs with GitHub every 60s, and sends a desktop notification when a sync changes something. Ctrl-C quits. |
 | `prs once` | Prints the board once. Reuses the last sync if it's under 30 minutes old (from any `prs`, including a live view). |
 | `prs once --force` | Same, but always syncs first. |
 | `prs show` | Prints the board from the saved log, without touching GitHub. |
@@ -53,6 +53,10 @@ prs test                                 # self-check of the status rules
 | `prs test` | Runs the built-in checks. |
 
 Piped output (`prs | less`) is always a one-shot board.
+
+On macOS, notifications come from Script Editor by default. For a 🎉 icon run
+`brew install terminal-notifier && ./make-notifier`: it builds `~/Applications/prs-notifier.app`, which `prs` then
+uses. Allow it once under System Settings → Notifications.
 
 ## Configuration
 
