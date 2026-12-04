@@ -245,14 +245,18 @@ def visible(e):
 
 
 def hidden_ids():
-    """PRs to hide while team requests are toggled off: their last logged 'team' flag is set (gone PRs too)."""
-    team = {}
-    if not TEAMS and os.path.exists(LOG):
+    """PRs to hide: outside PRS_ORGS (older log lines too), or, while team requests are toggled off,
+    their last logged 'team' flag is set (gone PRs too)."""
+    team, other_org = {}, set()
+    if (ORGS or not TEAMS) and os.path.exists(LOG):
         for line in open(LOG):
             e = json.loads(line)
-            if "team" in e.get("f", {}):
-                team[e["id"]] = e["f"]["team"]
-    return {pid for pid, t in team.items() if t}
+            f = e.get("f", {})
+            if not TEAMS and "team" in f:
+                team[e["id"]] = f["team"]
+            if ORGS and "url" in f and f["url"].split("/")[3] not in ORGS:  # https://github.com/<org>/<repo>/pull/N
+                other_org.add(e["id"])
+    return other_org | {pid for pid, t in team.items() if t}
 
 
 def replay():
@@ -600,10 +604,11 @@ def test():
     assert change_type(True, {"issue": 1}, [], {**snap, "issue": iss}, {}) == "linked"
     checks += 4
     global LOG, TEAMS
-    saved = LOG, TEAMS
+    saved, saved_orgs = (LOG, TEAMS), ORGS[:]
+    ORGS[:] = []
     try:
         LOG = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"prs-test-{os.getpid()}.jsonl")
-        p = {**pr("bob", reqs=["team-x"]), "title": "t", "url": "u", "updatedAt": now(), "number": 1,
+        p = {**pr("bob", reqs=["team-x"]), "title": "t", "url": "https://github.com/o/r/pull/1", "updatedAt": now(), "number": 1,
              "repository": {"nameWithOwner": "o/r"}, "closingIssuesReferences": {"totalCount": 0, "nodes": []}}
         with open(LOG, "w") as fh:
             fh.writelines(json.dumps(e) + "\n" for e in diff_live(me, {"a": p, "b": p}, {"a"}))
@@ -614,10 +619,13 @@ def test():
         assert out.getvalue().count("r#1") == 1, out.getvalue()
         TEAMS = True
         assert hidden_ids() == set()
-        checks += 2
+        ORGS[:] = ["other"]
+        assert hidden_ids() == {"a", "b"}
+        checks += 3
     finally:
         os.remove(LOG)
         LOG, TEAMS = saved
+        ORGS[:] = saved_orgs
     print(f"ok {len(cases)} status cases + {checks} helper checks")
 
 if __name__ == "__main__":
