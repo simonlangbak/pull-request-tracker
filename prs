@@ -247,6 +247,13 @@ def visible(e):
     return e["ev"] != "sync" and e["f"].get("type") not in ("reworded", "backfill", "CI started")  # pushes start CI
 
 
+def shown(changes):
+    """Changes to print or notify: visible, and not hidden (outside PRS_ORGS, team toggle).
+    Call after the sync that made them: PRs it saw first are then in the log, so they are filtered too."""
+    hide = hidden_ids()
+    return [e for e in changes if visible(e) and e["id"] not in hide]
+
+
 def hidden_ids():
     """PRs to hide: outside PRS_ORGS (older log lines too), or, while team requests are toggled off,
     their last logged 'team' flag is set (gone PRs too)."""
@@ -658,15 +665,19 @@ def test():
         with contextlib.redirect_stdout(io.StringIO()) as out:
             show()
         assert out.getvalue().count("r#1") == 1, out.getvalue()
+        new = diff_live(me, {"a": p, "b": p, "c": p}, {"a", "c"})  # c: a team request this sync saw first
+        with open(LOG, "a") as fh:
+            fh.writelines(json.dumps(e) + "\n" for e in new)
+        assert any(e.get("id") == "c" for e in new) and shown(new) == [], shown(new)
         red = {**p, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}}
-        ci = [e for e in diff_live(me, {"a": p, "b": red}, {"a"}) if e.get("id") == "b"]
+        ci = [e for e in diff_live(me, {"a": p, "b": red, "c": p}, {"a", "c"}) if e.get("id") == "b"]
         assert ci[0]["f"]["type"] == "CI failed" and ci[0]["f"]["link"] == p["url"] + "/checks", ci
         checks += 1
         TEAMS = True
         assert hidden_ids() == set()
         ORGS[:] = ["other"]
-        assert hidden_ids() == {"a", "b"}
-        checks += 3
+        assert hidden_ids() == {"a", "b", "c"}
+        checks += 4
     finally:
         os.remove(LOG)
         LOG, TEAMS = saved
@@ -686,10 +697,8 @@ if __name__ == "__main__":
         for e in sorted([e for e in lines if visible(e) and e["id"] not in hide][-int(sys.argv[2] if len(sys.argv) > 2 else 20):], key=when, reverse=True):
             print(fmt_change(e))
     elif cmd == "sync":
-        changes, hide = sync(), hidden_ids()
-        for e in changes:
-            if visible(e) and e["id"] not in hide:
-                print(fmt_change(e))
+        for e in shown(sync()):
+            print(fmt_change(e))
     elif cmd == "once" or not sys.stdout.isatty():  # piped / /prs skill: one shot
         # reuse the last sync by anyone (e.g. a live view) unless it is older than PRS_MAX_AGE minutes
         _, last = replay()
@@ -734,8 +743,7 @@ if __name__ == "__main__":
         signal.signal(signal.SIGWINCH, lambda *_: os.write(wake_w, b"."))
         def bg_sync():
             try:
-                hide = hidden_ids()
-                changes = [e for e in sync() if visible(e) and e["id"] not in hide]
+                changes = shown(sync())
                 urls = {e["id"]: e["f"]["url"] for e in map(json.loads, open(LOG)) if "url" in e.get("f", {})}  # gone PRs too
                 for e in sorted(changes, key=when):  # one per change, each opening its review/comment or PR; newest on top
                     notify(note_text(e), e["f"].get("link") or urls.get(e["id"]))
