@@ -33,6 +33,9 @@ def load_env(path):
 load_env(os.path.join(HERE, ".env"))
 ORGS = [o for o in os.environ.get("PRS_ORGS", "").split(",") if o]  # empty: every org you can see
 TEAMS = os.environ.get("PRS_TEAM_REVIEWS", "1") != "0"  # 0: hide PRs that only involve me via a team review request
+# desktop notifications only when asked for at launch (or n in the live view): agents running prs stay silent.
+# deliberately no .env setting, agents in this folder would read it too
+NOTIFY = "--notify" in sys.argv
 
 PR_FIELDS = """
 fragment F on PullRequest {
@@ -460,7 +463,7 @@ NOTIFIER = os.path.expanduser("~/Applications/prs-notifier.app/Contents/MacOS/te
 def notify(body, url=None):
     """Desktop notification: macOS or Linux (notify-send), else nothing. Empty body: nothing.
     url: opened when the notification is clicked (prs-notifier.app only; osascript/notify-send can't)."""
-    if not body:
+    if not body or not NOTIFY:
         return
     title = "Git Tracker"
     if os.path.exists(NOTIFIER):  # built by ./make-notifier: same, with a confetti icon
@@ -635,7 +638,13 @@ def test():
     assert issue_text({**iss, "more": 1}, 60).endswith("toggle (+1)")
     assert change_type(True, {"issue": 1}, [], {**snap, "issue": iss}, {}) == "linked"
     checks += 4
-    global LOG, TEAMS
+    global LOG, TEAMS, NOTIFY
+    sent, popen, NOTIFY = [], subprocess.Popen, False
+    subprocess.Popen = lambda cmd, **_: sent.append(cmd)
+    notify("x")  # without --notify: nothing reaches the desktop
+    subprocess.Popen = popen
+    assert sent == [], sent
+    checks += 1
     saved, saved_orgs = (LOG, TEAMS), ORGS[:]
     ORGS[:] = []
     try:
@@ -651,7 +660,7 @@ def test():
         assert out.getvalue().count("r#1") == 1, out.getvalue()
         red = {**p, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}}
         ci = [e for e in diff_live(me, {"a": p, "b": red}, {"a"}) if e.get("id") == "b"]
-        assert ci[0]["f"]["type"] == "CI failed" and ci[0]["f"]["link"] == "u/checks", ci
+        assert ci[0]["f"]["type"] == "CI failed" and ci[0]["f"]["link"] == p["url"] + "/checks", ci
         checks += 1
         TEAMS = True
         assert hidden_ids() == set()
@@ -705,7 +714,9 @@ if __name__ == "__main__":
                 for e in sorted(changes[-10:], key=when, reverse=True):  # last 10, newest first
                     print("  " + fmt_change(e, urls))
                 teams = paint("on", "1;32") if TEAMS else paint("off (only requests to you)", "1;33")  # green / yellow
-                print(f"\n{synced_text(replay()[1], live=True)} · {status}, Enter to sync now · team requests: {teams}, t to toggle · Ctrl-C to quit")
+                notes = paint("on", "1;32") if NOTIFY else paint("off", "2")
+                print(f"\n{synced_text(replay()[1], live=True)} · {status}, Enter to sync now · team requests: {teams}, t to toggle"
+                      f" · notifications: {notes}, n to toggle · Ctrl-C to quit")
             # overwrite in place: home, each line cleared to its end, then clear below (no scrollback growth)
             screen = buf.getvalue().rstrip("\n")  # no newline after the footer: it would leave an empty last line
             sys.stdout.write("\033[H" + screen.replace("\n", "\033[K\n") + "\033[K\033[J")
@@ -764,6 +775,9 @@ if __name__ == "__main__":
                     key = os.read(sys.stdin.fileno(), 1)
                     if key in (b"\n", b"\r"):  # Enter: sync now
                         state["next"] = 0
+                    elif key in (b"n", b"N"):
+                        NOTIFY = not NOTIFY
+                        sys.argv = [a for a in sys.argv if a != "--notify"] + (["--notify"] if NOTIFY else [])  # survives a restart on edit
                     elif key in (b"t", b"T"):  # display filter only: no re-sync
                         TEAMS = not TEAMS
                         os.environ["PRS_TEAM_REVIEWS"] = "1" if TEAMS else "0"  # survives a restart on edit
